@@ -1,0 +1,38 @@
+{
+  "properties": {
+    "request": {
+      "type": "string",
+      "enum": ["launch"],
+      "description": "The request type; pgdap only supports \"launch\" (it calls the target function itself)",
+      "default": "launch"
+    },
+    "connectionString": {
+      "type": "string",
+      "description": "libpq connection string for the target database, e.g. \"host=127.0.0.1 port=5432 dbname=app user=me\". If no password= is given, pgdap falls back to the PGPASSWORD environment variable (forwarded from your shell)."
+    },
+    "function": {
+      "type": "string",
+      "description": "Signature of the PL/pgSQL function to debug, e.g. \"public.add(int, int)\" or just \"add\""
+    },
+    "args": {
+      "type": "array",
+      "description": "Arguments to pass when calling the function (JSON values converted to SQL literals)"
+    },
+    "stopOnEntry": {
+      "type": "boolean",
+      "description": "Stop on the first line of the function instead of the first breakpoint",
+      "default": false
+    },
+    "lineOffset": {
+      "type": "integer",
+      "description": "Offset added to line numbers reported by pldebugger (tune if lines are off by one)",
+      "default": 0
+    },
+    "log": {
+      "type": "boolean",
+      "description": "Run pgdap with RUST_LOG=debug (logs go to the adapter's stderr)",
+      "default": false
+    }
+  },
+  "required": ["request", "connectionString", "function"]
+}
