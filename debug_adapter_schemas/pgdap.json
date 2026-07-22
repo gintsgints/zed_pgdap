@@ -23,6 +23,11 @@
       "description": "Stop on the first line of the function instead of the first breakpoint",
       "default": false
     },
+    "sourceDirs": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "Directories scanned for .sql files to map function bodies onto real files (breakpoints, stack frames). Default: the worktree root."
+    },
     "lineOffset": {
       "type": "integer",
       "description": "Offset added to line numbers reported by pldebugger (tune if lines are off by one)",

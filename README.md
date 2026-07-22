@@ -66,6 +66,19 @@ Then `debugger: start` (or the debug panel) and pick the scenario. pgdap opens
 a control connection, sets a global breakpoint on `function`, calls it with
 `args` on a second connection, and attaches when it traps.
 
+### Breakpoints in .sql files
+
+Keep the `CREATE FUNCTION` source in a `.sql` file inside the worktree and
+deploy it as-is (`psql -f file.sql`). pgdap matches each function's body
+(`pg_proc.prosrc`) against the worktree's `.sql` files, so:
+
+- breakpoints set in Zed's gutter on body lines are verified and hit;
+- when stopped, Zed highlights the real file and line, steps track it.
+
+If the file text no longer matches the deployed body, the function falls back
+to a virtual document, which Zed cannot display — redeploy the file to fix.
+`sourceDirs` (array of paths) overrides which directories are scanned.
+
 ### Launch fields
 
 | field              | type   | required | meaning                                          |
@@ -79,21 +92,21 @@ a control connection, sets a global breakpoint on `function`, calls it with
 
 ### Passwords
 
-Prefer keeping the password out of `debug.json`. If `connectionString` has no
-`password=`, pgdap falls back to the `PGPASSWORD` environment variable; the
-extension forwards `PGPASSWORD` from your login shell environment to pgdap
-automatically. So:
+Prefer keeping the password out of `debug.json`. With no `password=` in
+`connectionString`, pgdap falls back to (in order):
 
-```sh
-# e.g. in ~/.zshenv or your secret manager's shell hook
-export PGPASSWORD=secret
-```
+1. `PGPASSWORD` — the extension forwards it from your login shell environment
+   (`~/.zshenv` etc.) to pgdap automatically;
+2. `~/.pgpass` (libpq format, `PGPASSFILE` respected) — host/port/db/user must
+   match the entry exactly, e.g. `localhost:5433:app:me:secret` needs
+   `host=localhost`, not `127.0.0.1`.
 
-and `connectionString: "host=127.0.0.1 dbname=app user=me"` is enough.
 Inline `password=…` (or `postgres://user:pass@host/db`) still works.
 
 ## Limitations
 
-Inherited from pgdap v1: launch only (no attach), `stepOut` approximated with
-step-over, `evaluate` resolves variable names only, breakpoints map onto the
-entry function. See the pgdap README for details.
+Inherited from pgdap: launch only (no attach), `stepOut` approximated with
+step-over, `evaluate` resolves variable names only. Breakpoints and stopped
+lines show in real `.sql` files only while the deployed function body matches
+the file (see *Breakpoints in .sql files*); Zed cannot display adapter-served
+virtual sources. See the pgdap README for details.
