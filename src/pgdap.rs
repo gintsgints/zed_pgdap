@@ -1,11 +1,13 @@
 use zed_extension_api::{
     self as zed,
     serde_json::{self, json, Value},
-    DebugAdapterBinary, DebugConfig, DebugRequest, DebugScenario, DebugTaskDefinition,
+    Architecture, DebugAdapterBinary, DebugConfig, DebugRequest, DebugScenario,
+    DebugTaskDefinition, DownloadedFileType, GithubReleaseOptions, Os,
     StartDebuggingRequestArguments, StartDebuggingRequestArgumentsRequest, Worktree,
 };
 
 const ADAPTER_NAME: &str = "pgdap";
+const GITHUB_REPO: &str = "gintsgints/pgdap";
 
 struct PgDapExtension;
 
@@ -14,18 +16,100 @@ impl PgDapExtension {
         user_provided_debug_adapter_path: Option<String>,
         worktree: &Worktree,
     ) -> Result<String, String> {
+        // 1. Explicit path from settings.json wins.
         if let Some(path) = user_provided_debug_adapter_path {
             return Ok(path);
         }
-        worktree.which("pgdap").ok_or_else(|| {
-            concat!(
-                "pgdap binary not found. Build it with `cargo install --path .` from the pgdap ",
-                "repository (or `cargo build --release` and put it on PATH), or point Zed at it ",
-                "in settings.json:\n",
-                "{ \"dap\": { \"pgdap\": { \"binary\": \"/path/to/pgdap\" } } }"
+        // 2. A `pgdap` already on PATH (e.g. `cargo install`ed).
+        if let Some(path) = worktree.which("pgdap") {
+            return Ok(path);
+        }
+        // 3. Download a prebuilt binary from GitHub releases and cache it.
+        Self::download_binary()
+    }
+
+    /// Maps the current platform to pgdap's release-asset naming
+    /// (`pgdap-<version>-<arch>-<os>.tar.gz`).
+    fn asset_platform() -> Result<(&'static str, &'static str), String> {
+        let (os, arch) = zed::current_platform();
+        let arch = match arch {
+            Architecture::Aarch64 => "aarch64",
+            Architecture::X8664 => "x86_64",
+            Architecture::X86 => return Err("pgdap has no 32-bit x86 build".into()),
+        };
+        let os = match os {
+            Os::Mac => "apple-darwin",
+            Os::Linux => "unknown-linux-gnu",
+            Os::Windows => {
+                return Err(
+                    "pgdap has no prebuilt Windows binary; build from source and set \
+                     `dap.pgdap.binary` in settings.json"
+                        .into(),
+                )
+            }
+        };
+        Ok((arch, os))
+    }
+
+    fn download_binary() -> Result<String, String> {
+        let (arch, os) = Self::asset_platform()?;
+
+        let release = zed::latest_github_release(
+            GITHUB_REPO,
+            GithubReleaseOptions {
+                require_assets: true,
+                pre_release: false,
+            },
+        )?;
+
+        let asset = release
+            .assets
+            .iter()
+            .find(|asset| asset.name.contains(arch) && asset.name.contains(os))
+            .ok_or_else(|| {
+                format!(
+                    "no pgdap release asset for {arch}-{os} in release {}",
+                    release.version
+                )
+            })?;
+
+        let version_dir = format!("pgdap-{}", release.version);
+        let binary_path = format!("{version_dir}/pgdap");
+
+        let already_present =
+            std::fs::metadata(&binary_path).map_or(false, |stat| stat.is_file());
+        if !already_present {
+            zed::download_file(
+                &asset.download_url,
+                &version_dir,
+                DownloadedFileType::GzipTar,
             )
-            .to_string()
-        })
+            .map_err(|e| format!("failed to download pgdap: {e}"))?;
+            zed::make_file_executable(&binary_path)?;
+            Self::remove_old_versions(&version_dir);
+        }
+
+        // Resolve to an absolute path: the debug session runs with cwd set to
+        // the worktree root, so a path relative to the extension dir would not
+        // resolve.
+        Ok(std::env::current_dir()
+            .map(|dir| dir.join(&binary_path).to_string_lossy().into_owned())
+            .unwrap_or(binary_path))
+    }
+
+    /// Deletes cached binaries from previous releases so the extension dir does
+    /// not accumulate stale versions.
+    fn remove_old_versions(current_version_dir: &str) {
+        let Ok(entries) = std::fs::read_dir(".") else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            if name.starts_with("pgdap-") && name != current_version_dir {
+                let _ = std::fs::remove_dir_all(entry.path());
+            }
+        }
     }
 
     fn request_kind(config: &Value) -> Result<StartDebuggingRequestArgumentsRequest, String> {
