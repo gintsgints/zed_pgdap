@@ -29,30 +29,33 @@ impl PgDapExtension {
     }
 
     /// Maps the current platform to pgdap's release-asset naming
-    /// (`pgdap-<version>-<arch>-<os>.tar.gz`).
-    fn asset_platform() -> Result<(&'static str, &'static str), String> {
+    /// (`pgdap-<version>-<arch>-<os>.{tar.gz,zip}`) and the archive type.
+    fn asset_platform() -> Result<(&'static str, &'static str, DownloadedFileType), String> {
         let (os, arch) = zed::current_platform();
         let arch = match arch {
             Architecture::Aarch64 => "aarch64",
             Architecture::X8664 => "x86_64",
             Architecture::X86 => return Err("pgdap has no 32-bit x86 build".into()),
         };
-        let os = match os {
-            Os::Mac => "apple-darwin",
-            Os::Linux => "unknown-linux-gnu",
-            Os::Windows => {
-                return Err(
-                    "pgdap has no prebuilt Windows binary; build from source and set \
-                     `dap.pgdap.binary` in settings.json"
-                        .into(),
-                )
-            }
+        let (os, file_type) = match os {
+            Os::Mac => ("apple-darwin", DownloadedFileType::GzipTar),
+            Os::Linux => ("unknown-linux-gnu", DownloadedFileType::GzipTar),
+            // pgdap ships only an x86_64 Windows build.
+            Os::Windows => ("pc-windows-msvc", DownloadedFileType::Zip),
         };
-        Ok((arch, os))
+        Ok((arch, os, file_type))
+    }
+
+    /// Executable file name inside the extracted archive.
+    fn binary_name() -> &'static str {
+        match zed::current_platform().0 {
+            Os::Windows => "pgdap.exe",
+            _ => "pgdap",
+        }
     }
 
     fn download_binary() -> Result<String, String> {
-        let (arch, os) = Self::asset_platform()?;
+        let (arch, os, file_type) = Self::asset_platform()?;
 
         let release = zed::latest_github_release(
             GITHUB_REPO,
@@ -74,17 +77,13 @@ impl PgDapExtension {
             })?;
 
         let version_dir = format!("pgdap-{}", release.version);
-        let binary_path = format!("{version_dir}/pgdap");
+        let binary_path = format!("{version_dir}/{}", Self::binary_name());
 
         let already_present =
             std::fs::metadata(&binary_path).map_or(false, |stat| stat.is_file());
         if !already_present {
-            zed::download_file(
-                &asset.download_url,
-                &version_dir,
-                DownloadedFileType::GzipTar,
-            )
-            .map_err(|e| format!("failed to download pgdap: {e}"))?;
+            zed::download_file(&asset.download_url, &version_dir, file_type)
+                .map_err(|e| format!("failed to download pgdap: {e}"))?;
             zed::make_file_executable(&binary_path)?;
             Self::remove_old_versions(&version_dir);
         }

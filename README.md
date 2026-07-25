@@ -28,8 +28,8 @@ editing variable values — inside Zed's native debugger UI.
 
 2. **The `pgdap` binary.** By default the extension downloads a prebuilt
    binary from [gintsgints/pgdap releases](https://github.com/gintsgints/pgdap/releases)
-   (macOS and Linux, aarch64/x86_64) on first debug and caches it. No manual
-   step required.
+   (macOS and Linux aarch64/x86_64, Windows x86_64) on first debug and caches
+   it. No manual step required.
 
    To use your own build instead, put it on PATH:
 
@@ -38,8 +38,7 @@ editing variable values — inside Zed's native debugger UI.
    cargo install --path .
    ```
 
-   Or point Zed at a specific binary in `settings.json` (also required on
-   Windows, which has no prebuilt binary):
+   Or point Zed at a specific binary in `settings.json`:
 
    ```json
    { "dap": { "pgdap": { "binary": "/path/to/pgdap" } } }
